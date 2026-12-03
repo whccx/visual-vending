@@ -62,7 +62,7 @@ curl --cacert data/tls.crt https://localhost:18768/health
 | `VENDING_CALLBACK_DELAY` | 终态首次投递前的等待时间，默认 3 秒。实际切换要按 Java 事务落库窗口核实。 |
 | `VENDING_VIDEO_CONCURRENCY` | 同时处理的视频数，默认 5，可设置 1 至 5。修改后需重新创建 worker 容器。 |
 | `VENDING_MATCHING_MODEL` | `dinov3_vit7b_arcface` 使用保守判定，读取 `models/held_product/dinov3_vit7b_arcface` 的 BF16 权重和同型号商品向量。切换前需完成向量重建。 |
-| `VENDING_PUBLIC_URL` | 用于生成可访问的 300×300 商品封面地址。未配置时使用第一张参考图地址。 |
+| `VENDING_PUBLIC_URL` | 商品封面和原图使用的公网 HTTPS 前缀。本机部署为 `https://rrc.reyeah.com/vision`。 |
 | `VENDING_CHECK_IMAGE_SIZE` | 默认检查参考图尺寸及比例。设为 0 可用非标准参考图做本机验收。 |
 | `VENDING_REVIEW_DETECTOR` | 默认 `onnx`，使用本容器的 YOLO-World。可显式选择 `yoloe`，或用 `auto` 优先选择可用的 YOLO-World。 |
 | `VENDING_PORT`、`VENDING_BIND` | 监听端口及绑定地址；默认只绑回环地址，设 `VENDING_BIND=0.0.0.0` 可放通局域网（配合证书 SAN）。 |
@@ -71,6 +71,14 @@ curl --cacert data/tls.crt https://localhost:18768/health
 `resource_type=1` 接收 URL 列表或 `resource_infos` 中的 URL。 `resource_type=2` 在 `data/resources` 中查找与 `resource_id` 同名的预登记文件。API 内可保留货架层和相机 ID 元数据。库表、测试数据和回调队列均在本项目 `data` 目录。
 
 ## 商品图片审核
+
+新增商品审核通过后，worker 将参考图的原始字节按 SHA-256 保存到 `data/sku-originals/`，并从第一张图生成 300×300 JPEG 封面。商品详情和条码查询的 `img_urls` 指向 `{VENDING_PUBLIC_URL}/openapi/sc/v1/media/images/<SHA-256>`。这些图片可直接用浏览器打开，迁移部署时应一并复制原图和封面目录。历史商品继续使用已有的图库映射。缺失发布文件和映射的图片会从结果中省略；无可用封面或原图时，`cover` 为空字符串。
+
+原图由 `visual-vending-api` 从 `tests/product/<柜号>/<商品编号>/` 提供。例如，商品 31 的同一张原图可通过[公网 HTTPS](https://rrc.reyeah.com/vision/product/862337050531238/31/image_1.png) 或[本机 HTTP](http://localhost:8089/product/862337050531238/31/image_1.png) 打开。公网 Nginx 将 `/vision/product/…` 转发到现有 API 隧道。签名 API 仍使用 `/vision/openapi/sc/v1`。
+
+本机的 `compose.override.yaml` 额外绑定 `10.0.0.168:8089`，兼容 Java 和 worker 已保存的图片地址。迁移数据随商品库保存在 `tests/product/.legacy/`，包含历史原始字节和按像素核对的 URL 对照表。迁移主机时须一并复制商品库并按新主机地址调整端口绑定。
+
+识别详情的 `resource_urls` 使用 `https://rrc.reyeah.com/vision/videos/<SHA-256>.mp4`。同一文件也可通过 `http://localhost:8089/videos/<SHA-256>.mp4` 播放。已发布的录像保存在 `data/record-videos/`，其中 `urls.json` 为 Java 平台启动时读取的历史地址对照表。迁移时一并复制该目录。新增映射后重新加载 Java 服务。
 
 新建 SKU 或提交允许更换的参考图时，GPU worker 下载图片后使用容器内的 YOLO-World ONNX 检测商品主体，再用 OpenCV 检查居中、面积、清晰度和多主体歧义。透明图片先合成白底再检测。审核使用本项目的 `models/review` 模型和镜像内的 ONNX Runtime。
 
