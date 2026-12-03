@@ -93,9 +93,29 @@ def video_files(body: dict, directory: Path, config: Settings) -> list[Path]:
     return videos
 
 
-def save_cover(image: bytes, digest: str, config: Settings) -> None:
+def publish_sku_images(images: list[bytes], hashes: list[str], config: Settings) -> None:
+    """先原子保存每张审核原图，再生成第一张图的展示封面。"""
     if not config.public_url:
         return
+    originals = config.data_dir / "sku-originals"
+    originals.mkdir(exist_ok=True)
+    for image, digest in zip(images, hashes, strict=True):
+        target = originals / digest
+        if target.is_file():
+            continue
+        with tempfile.NamedTemporaryFile(dir=originals, delete=False) as stream:
+            name = Path(stream.name)
+            try:
+                stream.write(image)
+                stream.flush()
+                name.replace(target)
+            finally:
+                name.unlink(missing_ok=True)
+
+    save_cover(images[0], hashes[0], config)
+
+
+def save_cover(image: bytes, digest: str, config: Settings) -> None:
     from io import BytesIO
 
     from PIL import Image, ImageOps

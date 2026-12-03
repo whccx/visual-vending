@@ -35,10 +35,11 @@ services:
     environment:
       <<: *runtime-env
       TZ: Asia/Shanghai
-    command: ["-m", "uvicorn", "vending.api:app", "--host", "0.0.0.0", "--port", "8768",
-              "--ssl-certfile", "/workspace/data/tls.crt", "--ssl-keyfile", "/workspace/data/tls.key"]
+    init: true
+    entrypoint: ["/bin/bash", "/workspace/scripts/serve_api.sh"]
     ports:
       - "${VENDING_BIND:-127.0.0.1}:${VENDING_PORT:-18768}:8768"
+      - "127.0.0.1:8089:8089"
     healthcheck:
       test: ["CMD", "/opt/conda/bin/python", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://localhost:8768/health',context=ssl._create_unverified_context(),timeout=2)"]
       interval: 5s

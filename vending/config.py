@@ -3,7 +3,9 @@
 import json
 import os
 from dataclasses import dataclass, field
+from ipaddress import ip_address
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,6 +33,25 @@ class Settings:
     review_detector: str = "onnx"
     review_onnx_python: str = "/opt/comfy-conda/bin/python"
     matching_model: str = "dinov3_vitl"
+
+    def __post_init__(self) -> None:
+        if not self.public_url:
+            return
+        url = urlsplit(self.public_url)
+        host = (url.hostname or "").rstrip(".")
+        try:
+            public_host = ip_address(host).is_global
+        except ValueError:
+            public_host = (
+                "." in host
+                and not host.rsplit(".", 1)[-1].isdigit()
+                and not host.endswith((".internal", ".local", ".localhost", ".lan", ".home.arpa"))
+            )
+        if (
+            url.scheme != "https" or not public_host or url.username is not None
+            or url.password is not None or url.query or url.fragment
+        ):
+            raise ValueError("VENDING_PUBLIC_URL 必须是公网 HTTPS 媒体地址")
 
     @classmethod
     def from_env(cls) -> "Settings":

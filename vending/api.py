@@ -14,6 +14,8 @@ from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
 from vending.config import Settings
+from vending.product_images import SKU_ORIGINAL_PATH, SKU_ORIGINAL_PREFIX, router as product_image_router
+from vending.record_videos import router as record_video_router
 from vending.protocol import MAX_BODY, PREFIX, ApiError, allowed_url, authenticate, bad
 from vending.schemas import (
     AuditResult,
@@ -55,7 +57,7 @@ SAFE_RESOURCE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z")
 
 
 def is_openapi(path: str) -> bool:
-    return path == PREFIX or path.startswith(PREFIX + "/")
+    return (path == PREFIX or path.startswith(PREFIX + "/")) and not SKU_ORIGINAL_PATH.fullmatch(path)
 
 
 def envelope(request: Request, **fields) -> dict:
@@ -331,6 +333,19 @@ def create_app(config: Settings | None = None) -> FastAPI:
     )
     app.state.settings = config
     app.state.store = db
+    app.include_router(product_image_router)
+    app.include_router(record_video_router)
+
+    @app.api_route(SKU_ORIGINAL_PREFIX + "/{digest}", methods=["GET", "HEAD"], include_in_schema=False)
+    def original_image(digest: Annotated[str, Path(pattern=r"^[a-f0-9]{64}$")]):
+        from PIL import Image
+
+        path = config.data_dir / "sku-originals" / digest
+        if not config.public_url or not path.is_file():
+            raise HTTPException(404, "商品原图不存在")
+        with Image.open(path) as original:
+            mime_type = original.get_format_mimetype()
+        return FileResponse(path, media_type=mime_type, headers={"X-Content-Type-Options": "nosniff"})
 
     @app.get("/health", include_in_schema=False)
     def health():

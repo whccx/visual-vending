@@ -5,8 +5,10 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
+from itertools import zip_longest
 from pathlib import Path
 
+from vending.product_images import SKU_ORIGINAL_PREFIX, catalog_urls
 from vending.protocol import ApiError, bad
 
 AUDIT = {0: "待审核", 1: "审核中", 2: "审核通过", 3: "审核不通过"}
@@ -51,6 +53,7 @@ class Store:
     def __init__(self, directory: Path, public_url: str = "") -> None:
         self.directory = directory
         self.public_url = public_url
+        self.catalog_urls = catalog_urls() if public_url else {}
         self.path = directory / "platform.sqlite3"
 
     @contextmanager
@@ -265,8 +268,15 @@ class Store:
             return row["caller_id"]
 
     def _product(self, row, body: dict, *, include_images: bool = True) -> dict:
-        cover = (body.get("img_urls") or [""])[0]
-        hashes = json.loads(row["active_hashes"] or "null")
+        hashes = json.loads(row["active_hashes"] or "null") or []
+        images = []
+        if self.public_url:
+            for digest, url in zip_longest(hashes, body.get("img_urls") or []):
+                if digest and (self.directory / "sku-originals" / digest).is_file():
+                    images.append(f"{self.public_url}{SKU_ORIGINAL_PREFIX}/{digest}")
+                elif url in self.catalog_urls:
+                    images.append(self.public_url + self.catalog_urls[url])
+        cover = images[0] if images else ""
         if (
             self.public_url
             and hashes
@@ -286,7 +296,7 @@ class Store:
         if body.get("barcode") is not None and not product["has_sub_sku"]:
             product["barcode"] = body["barcode"]
         if include_images:
-            product["img_urls"] = body.get("img_urls") or []
+            product["img_urls"] = images
         return product
 
     def product(self, owner: str, sku_id: str) -> dict:

@@ -456,3 +456,41 @@ def test_signature_matches_java_for_utf8_body():
         )
         == "HMAC-SHA1 fixture:1ba93b0a48c93eee4e4a91f8a88f26b793201993"
     )
+
+
+def test_unmapped_sku_images_have_only_published_urls(context):
+    from io import BytesIO
+
+    from PIL import Image
+
+    from vending.engine import image_hashes
+    from vending.media import publish_sku_images
+
+    _, _, settings = context
+    base = "https://svc.example"
+    config = replace(settings, public_url=base)
+    app = create_app(config)
+    images = []
+    for image_format in ("JPEG", "PNG"):
+        buffer = BytesIO()
+        Image.new("RGB", (50, 25), "green").save(buffer, format=image_format)
+        images.append(buffer.getvalue())
+    hashes = image_hashes(images)
+    with TestClient(app, base_url=base) as client:
+        info = dict(sku_body(), img_urls=["http://10.0.0.168/a.jpg", "http://localhost/b.png"])
+        app.state.store.import_sku(
+            owner="demo", caller_id="unmapped", sku_id="new",
+            info=info, features=b"x", image_hashes=hashes,
+        )
+        path = PREFIX + "/sku/skus/new"
+        missing = signed(client, "GET", path).json()["data"]
+        assert missing["cover"] == "" and missing["img_urls"] == []
+        publish_sku_images(images, hashes, config)
+        sku = signed(client, "GET", path).json()["data"]
+        assert len(sku["img_urls"]) == 2 and sku["cover"].startswith(base + "/covers/")
+        for url, expected, mime in zip(sku["img_urls"], images, ("image/jpeg", "image/png")):
+            assert url.startswith(base + PREFIX + "/media/images/")
+            response = client.get(url)
+            assert response.headers["content-type"] == mime and response.content == expected
+        (config.data_dir / "covers" / f"{hashes[0]}.jpg").unlink()
+        assert signed(client, "GET", path).json()["data"]["cover"] == sku["img_urls"][0]

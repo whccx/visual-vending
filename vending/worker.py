@@ -18,7 +18,7 @@ import requests
 from vending.config import Settings
 from vending.engine import ImageRejected, Pipeline, image_hashes
 from vending.image_review import ImageReviewRequired, check_reference_images, make_product_detector
-from vending.media import MediaError, http_session, images_from_urls, save_cover, video_files
+from vending.media import MediaError, http_session, images_from_urls, publish_sku_images, video_files
 from vending.protocol import ApiError, allowed_url, authorization
 from vending.store import Store, outcome
 from vending.training_job import run_training
@@ -94,7 +94,7 @@ class Worker:
                     if not approved:
                         check_reference_images(images, self.image_detector)
                     features = self.pipeline.build(images, check_size=self.config.check_image_size)
-                save_cover(images[0], hashes[0], self.config)
+                publish_sku_images(images, hashes, self.config)
             if features is None:
                 raise ImageRejected("商品缺少可用的建模特征")
         except ImageReviewRequired as error:

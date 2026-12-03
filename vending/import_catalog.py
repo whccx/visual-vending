@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from vending.config import Settings
 from vending.engine import Pipeline, image_hashes, pack_features
-from vending.media import images_from_urls, save_cover
+from vending.media import images_from_urls, publish_sku_images
 from vending.schemas import Id, Name, Url
 from vending.store import Store
 
@@ -71,15 +71,15 @@ def import_entry(
         features = old_features(legacy_database, entry.legacy_cabinet, entry.legacy_product)
     if provided:
         images = [path.read_bytes() for path in provided]
-    elif entry.state == 2 and features is None and not entry.sub_sku:
+    elif entry.state == 2 and not entry.sub_sku and (features is None or config.public_url):
         images = images_from_urls(entry.img_urls, config)
     if entry.state == 2 and features is None and not entry.sub_sku:
         if not images:
             raise ValueError("已通过审核的商品需要参考图或明确映射的旧特征")
         features = pipeline.build(images, check_size=config.check_image_size)
     hashes = image_hashes(images) if images else None
-    if hashes:
-        save_cover(images[0], hashes[0], config)
+    if hashes and entry.state == 2:
+        publish_sku_images(images, hashes, config)
     store.import_sku(
         owner="" if entry.standard else entry.owner,
         caller_id=entry.sku_id,
